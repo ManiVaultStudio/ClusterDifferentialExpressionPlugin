@@ -39,6 +39,7 @@ endif()
 set(PLUGIN
     src/ClusterDifferentialExpressionPlugin.h
     src/ClusterDifferentialExpressionPlugin.cpp
+    src/StreamedPointData.h
 )
 
 set(MODEL

@@ -1,4 +1,5 @@
 #include "ClusterDifferentialExpressionPlugin.h"
+#include "StreamedPointData.h"
 
 // CDE includes
 
@@ -169,28 +170,21 @@ namespace local
             int x = omp_get_max_threads();
             int y = omp_get_num_threads();
 
-           
-            points->visitData([&clusters, &meanExpressions, numClusters, numDimensions](auto vec)
+            for (int dimension = 0; dimension < numDimensions; ++dimension)
+            {
+                std::vector<float> dimensionData;
+                plugin_point_streaming::copyColumn(points, dimensionData, static_cast<std::uint64_t>(dimension));
+                for (std::ptrdiff_t clusterIdx = 0; clusterIdx < numClusters; ++clusterIdx)
                 {
-
-					#pragma omp parallel for schedule(dynamic, 1)
-                    for (int dimension = 0; dimension < numDimensions; ++dimension)
-                    {
-                        //#pragma omp parallel for schedule(dynamic, 1)
-                        for (std::ptrdiff_t clusterIdx = 0; clusterIdx < numClusters; ++clusterIdx)
-                        {
-                            const auto& cluster = clusters[clusterIdx];
-                            const auto& clusterIndices = cluster.getIndices();
-                            std::size_t offset = (clusterIdx * numDimensions) + dimension;
-                            for (auto row : clusterIndices)
-                            {
-                                meanExpressions[offset] += vec[row][dimension];
-                            }
-                            meanExpressions[offset] /= clusterIndices.size();
-                        }
-                       
-                    }
-                });
+                    const auto& cluster = clusters[clusterIdx];
+                    const auto& clusterIndices = cluster.getIndices();
+                    float sum = 0.0f;
+                    for (const auto row : clusterIndices)
+                        sum += dimensionData[row];
+                    const std::size_t offset = (clusterIdx * numDimensions) + dimension;
+                    meanExpressions[offset] = sum / clusterIndices.size();
+                }
+            }
 
             auto *core = Application::core();
             mv::Dataset<Points> newDataset = mv::data().createDataset("Points", child_DE_Statistics_DatasetName, clusterDataset);
@@ -718,11 +712,11 @@ void ClusterDifferentialExpressionPlugin::createMeanExpressionDataset(qsizetype 
         if (de_Statistics_dimension >= 0)
         {
             auto de_Statistics_clusterDataset = get_DE_Statistics_Dataset(getDataset(dataset_index));
-            const Points* p = de_Statistics_clusterDataset.get();
+            std::vector<float> dimensionData;
+            plugin_point_streaming::copyColumn(de_Statistics_clusterDataset, dimensionData, static_cast<std::uint64_t>(de_Statistics_dimension));
             for (qsizetype clusterIndex = 0; clusterIndex < clusters.size(); ++clusterIndex)
             {
-                std::size_t point_index = (clusterIndex * p->getNumDimensions()) + de_Statistics_dimension;
-                float value = p->getValueAt(point_index);
+                float value = dimensionData[clusterIndex];
                 const auto& clusterIndices = clusters[clusterIndex].getIndices();
                 for (auto i : clusterIndices)
                 {
@@ -1428,27 +1422,22 @@ std::ptrdiff_t ClusterDifferentialExpressionPlugin::get_DE_Statistics_Index(mv::
 
         std::string message = QString("Computing DE Statistics for %1 - %2").arg(points->getGuiName(),clusterDataset->getGuiName()).toStdString();
         _progressManager.start(numDimensions, message);
-        points->visitData([this, &clusters, &meanExpressions, numClusters, numDimensions](auto vec)
+        for (std::ptrdiff_t dimension = 0; dimension < numDimensions; ++dimension)
+        {
+            std::vector<float> dimensionData;
+            plugin_point_streaming::copyColumn(points, dimensionData, static_cast<std::uint64_t>(dimension));
+            for (std::ptrdiff_t clusterIdx = 0; clusterIdx < numClusters; ++clusterIdx)
             {
-                
-                #pragma omp parallel for schedule(dynamic, 1)
-                for (int dimension = 0; dimension < numDimensions; ++dimension)
-                {
-                    //#pragma omp parallel for schedule(dynamic, 1)
-                    for (std::ptrdiff_t clusterIdx = 0; clusterIdx < numClusters; ++clusterIdx)
-                    {
-                        const auto& cluster = clusters[clusterIdx];
-                        const auto& clusterIndices = cluster.getIndices();
-                        std::size_t offset = (clusterIdx * numDimensions) + dimension;
-                        for (auto row : clusterIndices)
-                        {
-                            meanExpressions[offset] += vec[row][dimension];
-                        }
-                        meanExpressions[offset] /= clusterIndices.size();
-                    }
-                    _progressManager.print(dimension);
-                }
-            });
+                const auto& cluster = clusters[clusterIdx];
+                const auto& clusterIndices = cluster.getIndices();
+                float sum = 0.0f;
+                for (const auto row : clusterIndices)
+                    sum += dimensionData[row];
+                const std::size_t offset = (clusterIdx * numDimensions) + dimension;
+                meanExpressions[offset] = sum / clusterIndices.size();
+            }
+            _progressManager.print(dimension);
+        }
         
         mv::Dataset<Points> newDataset = mv::data().createDataset("Points", child_DE_Statistics_DatasetName, clusterDataset);
 
@@ -1506,34 +1495,26 @@ std::vector<double> ClusterDifferentialExpressionPlugin::computeMeanExpressionsF
     meanExpressions_cluster1.assign(numDimensions,0);
     { // for each selected cluster in selection 1
         std::size_t sumOfClusterSizes = 0;
-        std::size_t numProcessedClusters = 0;
+        std::vector<std::uint64_t> selectedClusterRows;
+        selectedClusterRows.reserve(static_cast<std::size_t>(selected_clusters.size()));
         for (auto clusterIdx : selected_clusters)
         {
             const auto& cluster = clusters[clusterIdx];
             auto clusterName = cluster.getName();
             const auto clusterSize = cluster.getIndices().size();
 
-            const std::size_t clusterIndexOffset = clusterIdx * numDimensions;
-#pragma omp parallel for schedule(dynamic,1)
-            for (std::ptrdiff_t dimension = 0; dimension < numDimensions; ++dimension)
-            {
-
-                meanExpressions_cluster1[dimension] += DE_Statistics->getValueAt(clusterIndexOffset + dimension) * clusterSize;
-   //            _progressManager.print(  (numProcessedClusters * numDimensions) + dimension);
-            }
             sumOfClusterSizes += clusterSize;
-            ++numProcessedClusters;
+            selectedClusterRows.push_back(clusterIdx);
         }
 
-        std::size_t progressOffset = (selected_clusters.size() * numDimensions);
-
-#pragma omp parallel for schedule(dynamic,1)
         for (std::ptrdiff_t dimension = 0; dimension < numDimensions; ++dimension)
         {
+            std::vector<float> dimensionData;
+            plugin_point_streaming::copyColumn(DE_Statistics, dimensionData, static_cast<std::uint64_t>(dimension), selectedClusterRows);
+            for (std::size_t row = 0; row < selectedClusterRows.size(); ++row)
+                meanExpressions_cluster1[dimension] += dimensionData[row] * clusters[selectedClusterRows[row]].getIndices().size();
             meanExpressions_cluster1[dimension] /= sumOfClusterSizes;
-  //          _progressManager.print(progressOffset + dimension);
         }
-        progressOffset += numDimensions;
     }
 
    // _progressManager.end();
@@ -1634,19 +1615,16 @@ std::vector<double> ClusterDifferentialExpressionPlugin::computeMeanExpressionsF
     if (intersectingPointIndices.empty())
         return meanExpressions;
 
-    const Points* pointData = points1.get();
+    const std::vector<std::uint64_t> selectedPointRows(intersectingPointIndices.begin(), intersectingPointIndices.end());
 
-#pragma omp parallel for schedule(dynamic, 1)
     for (std::ptrdiff_t dimension = 0; dimension < numDimensions; ++dimension)
     {
         double sum = 0.0;
+        std::vector<float> dimensionData;
+        plugin_point_streaming::copyColumn(points1, dimensionData, static_cast<std::uint64_t>(dimension), selectedPointRows);
 
-        for (const auto pointIndex : intersectingPointIndices)
-        {
-            const std::size_t flattenedIndex = static_cast<std::size_t>(pointIndex) * static_cast<std::size_t>(numDimensions) + static_cast<std::size_t>(dimension);
-
-            sum += static_cast<double>( pointData->getValueAt(flattenedIndex));
-        }
+        for (const auto value : dimensionData)
+            sum += static_cast<double>(value);
 
         meanExpressions[dimension] = sum / static_cast<double>(intersectingPointIndices.size());
     }
