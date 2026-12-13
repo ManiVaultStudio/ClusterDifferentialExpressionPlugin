@@ -152,7 +152,7 @@ if(NOT TARGET ManiVaultStudio::StreamedPointData)
     include(FetchContent)
     FetchContent_Declare(ManiVaultStudioStreamedPointData
         GIT_REPOSITORY https://github.com/sbvis/manivault-studio-streamed-point-data.git
-        GIT_TAG abfd4672aa85428b7bf987abc9215f7f20ad4467
+        GIT_TAG 36ef1261dbc72d85d1f4525026c23f5a49ef0bbe
     )
     FetchContent_MakeAvailable(ManiVaultStudioStreamedPointData)
 endif()
