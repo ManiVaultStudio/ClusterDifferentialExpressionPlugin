@@ -1,5 +1,5 @@
 #include "ClusterDifferentialExpressionPlugin.h"
-#include "StreamedPointData.h"
+#include <ManiVaultStudio/StreamedPointData.h>
 
 // CDE includes
 
@@ -173,7 +173,7 @@ namespace local
             for (int dimension = 0; dimension < numDimensions; ++dimension)
             {
                 std::vector<float> dimensionData;
-                plugin_point_streaming::copyColumn(points, dimensionData, static_cast<std::uint64_t>(dimension));
+                mv::streamed_point_data::copyColumn(points, dimensionData, static_cast<std::uint64_t>(dimension));
                 for (std::ptrdiff_t clusterIdx = 0; clusterIdx < numClusters; ++clusterIdx)
                 {
                     const auto& cluster = clusters[clusterIdx];
@@ -713,7 +713,7 @@ void ClusterDifferentialExpressionPlugin::createMeanExpressionDataset(qsizetype 
         {
             auto de_Statistics_clusterDataset = get_DE_Statistics_Dataset(getDataset(dataset_index));
             std::vector<float> dimensionData;
-            plugin_point_streaming::copyColumn(de_Statistics_clusterDataset, dimensionData, static_cast<std::uint64_t>(de_Statistics_dimension));
+            mv::streamed_point_data::copyColumn(de_Statistics_clusterDataset, dimensionData, static_cast<std::uint64_t>(de_Statistics_dimension));
             for (qsizetype clusterIndex = 0; clusterIndex < clusters.size(); ++clusterIndex)
             {
                 float value = dimensionData[clusterIndex];
@@ -1425,7 +1425,7 @@ std::ptrdiff_t ClusterDifferentialExpressionPlugin::get_DE_Statistics_Index(mv::
         for (std::ptrdiff_t dimension = 0; dimension < numDimensions; ++dimension)
         {
             std::vector<float> dimensionData;
-            plugin_point_streaming::copyColumn(points, dimensionData, static_cast<std::uint64_t>(dimension));
+            mv::streamed_point_data::copyColumn(points, dimensionData, static_cast<std::uint64_t>(dimension));
             for (std::ptrdiff_t clusterIdx = 0; clusterIdx < numClusters; ++clusterIdx)
             {
                 const auto& cluster = clusters[clusterIdx];
@@ -1510,7 +1510,7 @@ std::vector<double> ClusterDifferentialExpressionPlugin::computeMeanExpressionsF
         for (std::ptrdiff_t dimension = 0; dimension < numDimensions; ++dimension)
         {
             std::vector<float> dimensionData;
-            plugin_point_streaming::copyColumn(DE_Statistics, dimensionData, static_cast<std::uint64_t>(dimension), selectedClusterRows);
+            mv::streamed_point_data::copyColumnForRows(DE_Statistics, dimensionData, static_cast<std::uint64_t>(dimension), selectedClusterRows);
             for (std::size_t row = 0; row < selectedClusterRows.size(); ++row)
                 meanExpressions_cluster1[dimension] += dimensionData[row] * clusters[selectedClusterRows[row]].getIndices().size();
             meanExpressions_cluster1[dimension] /= sumOfClusterSizes;
@@ -1621,7 +1621,7 @@ std::vector<double> ClusterDifferentialExpressionPlugin::computeMeanExpressionsF
     {
         double sum = 0.0;
         std::vector<float> dimensionData;
-        plugin_point_streaming::copyColumn(points1, dimensionData, static_cast<std::uint64_t>(dimension), selectedPointRows);
+        mv::streamed_point_data::copyColumnForRows(points1, dimensionData, static_cast<std::uint64_t>(dimension), selectedPointRows);
 
         for (const auto value : dimensionData)
             sum += static_cast<double>(value);
